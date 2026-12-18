@@ -11,3 +11,6 @@ reqwest = { version = "0.13", features = ["json", "query"] }
 serde = "1.0.230"
 serde_json = "1.0.157"
 chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+anyhow = "1.0.105"

@@ -25,6 +25,6 @@ pub struct Question {
 }
 
 #[derive(Deserialize, Serialize)]
-struct ProductDetails {
-    nmId: u64,
+pub struct ProductDetails {
+    pub nmId: i64,
 }

@@ -7,17 +7,27 @@ pub struct WBCards {
     pub cursor: Cursor,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
 pub struct WBCard {
-    nmID: u64,
-    title: String,
-    brand: String,
-    description: String,
+    pub nmID: i64,
+    pub title: String,
+    pub brand: String,
+    pub description: String,
 }
 
 #[derive(Deserialize, Serialize)]
 pub struct Cursor {
     pub updatedAt: DateTime<Utc>,
-    pub nmID: u64,
+    pub nmID: i64,
     pub total: i32,
+}
+
+#[derive(Deserialize)]
+pub struct AiAnswer {
+    pub content: Vec<AiMessage>,
+}
+
+#[derive(Deserialize)]
+pub struct AiMessage {
+    pub text: String,
 }
