@@ -14,7 +14,7 @@ pub async fn get_cards(client: Client, wb_token: &String) -> Result<Vec<WBCard>,
             "filter": {"withPhoto": -1}
         }
     });
-
+    
     let first_request: WBCards = client
         .post("https://content-api.wildberries.ru/content/v2/get/cards/list")
         .json(&payload)
@@ -29,8 +29,8 @@ pub async fn get_cards(client: Client, wb_token: &String) -> Result<Vec<WBCard>,
         "settings": {
             "sort": {"ascending": true},
             "cursor": serde_json::json!({
-                "updatedAt": first_request.cursor.updatedAt,
-                "nmID": first_request.cursor.nmID,
+                "updatedAt": first_request.cursor.updated_at,
+                "nmID": first_request.cursor.nm_id,
                 "limit": 100
             }),
             "filter": {"withPhoto": -1}
@@ -52,8 +52,8 @@ pub async fn get_cards(client: Client, wb_token: &String) -> Result<Vec<WBCard>,
             "settings": {
                 "sort": {"ascending": true},
                     "cursor": serde_json::json!({
-                    "updatedAt": reqwest.cursor.updatedAt,
-                    "nmID": reqwest.cursor.nmID,
+                    "updatedAt": reqwest.cursor.updated_at,
+                    "nmID": reqwest.cursor.nm_id,
                     "limit": 100
                 }),
                 "filter": {"withPhoto": -1}

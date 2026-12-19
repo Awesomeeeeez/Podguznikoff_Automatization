@@ -27,14 +27,14 @@ async fn cards_sync_with_db(pool: PgPool, client: Client, wb_token: &String) -> 
     for card in list_of_cards {
         sqlx::query(
         "INSERT INTO cards
-                (nmID, marketplace, title, brand, description)
+                (nmid, marketplace, title, brand, description)
             VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (nmID, marketplace)
+            ON CONFLICT (nmid, marketplace)
             DO UPDATE SET
                 title = EXCLUDED.title,
                 brand = EXCLUDED.brand,
                 description = EXCLUDED.description")
-            .bind(card.nmID)
+            .bind(card.nm_id)
             .bind("WB")
             .bind(card.title)
             .bind(card.brand)

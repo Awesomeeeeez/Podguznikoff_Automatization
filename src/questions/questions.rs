@@ -13,23 +13,25 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
 
     let questions_query = 
         QuestionsQuery {
-            isAnswered: true,
+            is_answered: true,
             take: 1,
             skip: 1,
         }
     ;
 
     loop {
-        if let Ok(q) =  send_request(client.clone(), &questions_query, wb_token.clone()).await {
-            if let Err(e) = request_processing(q, pool.clone(), client.clone()).await {
-                tracing::error!("Ошибка: {e}");
+        match send_request(client.clone(), &questions_query, wb_token.clone()).await {
+            Ok(questions_list) =>  {
+                    if let Err(e) = request_processing(questions_list, pool.clone(), client.clone()).await {
+                        tracing::error!("Ошибка: {e}");
+                    }
             }
-        } else {
-            tracing::error!("Ошибка отправки GET запроса для получения списка вопросов!");
+            Err(e) => {tracing::error!("Ошибка отправки GET запроса для получения списка вопросов: {e}");}
         }
 
         tokio::time::sleep(Duration::from_secs(30)).await;
-    }
+
+        }
 }
 
 async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: String) -> anyhow::Result<Questions> {
@@ -54,8 +56,7 @@ async fn request_processing(list_questions: Questions, pool: PgPool, client: Cli
 
     for qu in list_questions.data.questions {
         let text_question = qu.text.clone();
-        
-        let data_about_question_card = get_info_about_card(qu.productDetails.nmId, pool.clone()).await?;
+        let data_about_question_card = get_info_about_card(qu.product_details.nm_id, pool.clone()).await?;
         
         let articuls_in_question = extract_articuls_from_question(qu);
         forming_request_for_ai_and_send(text_question, data_about_question_card, articuls_in_question, client.clone(), pool.clone()).await?;
@@ -86,7 +87,7 @@ async fn forming_request_for_ai_and_send(
             - Бренд: {}
             - Описание: {}
         \n",
-        card.nmID,
+        card.nm_id,
         card.title,
         card.brand,
         card.description,
@@ -104,7 +105,7 @@ async fn forming_request_for_ai_and_send(
         3. Дополнительные товары, упомянутые покупателем (необязательный блок):
             {}
         ", 
-        data_about_question_card.nmID,
+        data_about_question_card.nm_id,
         data_about_question_card.title,
         data_about_question_card.brand,
         data_about_question_card.description,
@@ -114,13 +115,18 @@ async fn forming_request_for_ai_and_send(
         additional_articuls,
     ));
 
-    println!("{}", content);
-
     let payload = serde_json::json!({
         "model": claude_model,
         "max_tokens": 50000,
         "messages": [
             {"role": "user", "content": content}
+        ],
+        "tools": [
+            {
+                "type": "web_search_20250305",
+                "name": "web_search",
+                "max_uses": 20
+            }
         ]
     });
 
@@ -133,7 +139,7 @@ async fn forming_request_for_ai_and_send(
         .error_for_status()?
         .json().await?;
 
-    println!("{}", ai_answer.content[0].text);
+    tracing::info!("Ответ Claude: {}", ai_answer.content[2].text);
     
     Ok(())
 }

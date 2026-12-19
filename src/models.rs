@@ -9,7 +9,9 @@ pub struct WBCards {
 
 #[derive(Deserialize, Serialize, sqlx::FromRow)]
 pub struct WBCard {
-    pub nmID: i64,
+    #[sqlx(rename = "nmid")]
+    #[serde(rename = "nmID")]
+    pub nm_id: i64,
     pub title: String,
     pub brand: String,
     pub description: String,
@@ -17,8 +19,10 @@ pub struct WBCard {
 
 #[derive(Deserialize, Serialize)]
 pub struct Cursor {
-    pub updatedAt: DateTime<Utc>,
-    pub nmID: i64,
+    #[serde(rename = "nmID")]
+    pub nm_id: i64,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: DateTime<Utc>,
     pub total: i32,
 }
 

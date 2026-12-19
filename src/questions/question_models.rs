@@ -2,7 +2,8 @@ use serde::{Serialize, Deserialize};
 
 #[derive(Serialize)]
 pub struct QuestionsQuery {
-    pub isAnswered: bool,
+    #[serde(rename = "isAnswered")]
+    pub is_answered: bool,
     pub take: i32,
     pub skip: i32,
 }
@@ -21,10 +22,12 @@ pub struct DataQuestions {
 pub struct Question {
     pub id: String,
     pub text: String,
-    pub productDetails: ProductDetails,
+    #[serde(rename = "productDetails")]
+    pub product_details: ProductDetails,
 }
 
 #[derive(Deserialize, Serialize)]
 pub struct ProductDetails {
-    pub nmId: i64,
+    #[serde(rename = "nmId")]
+    pub nm_id: i64,
 }
