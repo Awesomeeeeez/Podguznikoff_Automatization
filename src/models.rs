@@ -25,13 +25,3 @@ pub struct Cursor {
     pub updated_at: DateTime<Utc>,
     pub total: i32,
 }
-
-#[derive(Deserialize)]
-pub struct AiAnswer {
-    pub content: Vec<AiMessage>,
-}
-
-#[derive(Deserialize)]
-pub struct AiMessage {
-    pub text: String,
-}
