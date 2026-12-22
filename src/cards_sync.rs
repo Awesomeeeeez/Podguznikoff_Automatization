@@ -25,8 +25,8 @@ async fn cards_sync_with_db(pool: PgPool, client: Client, wb_token: &String) -> 
     let list_of_cards = get_wb_cards::get_cards(client, &wb_token).await?;
 
     for card in list_of_cards {
-        sqlx::query(
-        "INSERT INTO cards
+        sqlx::query("
+            INSERT INTO cards
                 (nmid, marketplace, title, brand, description)
             VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT (nmid, marketplace)

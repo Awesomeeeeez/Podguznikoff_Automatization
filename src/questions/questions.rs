@@ -3,7 +3,18 @@ use reqwest::Client;
 use sqlx::PgPool;
 use tokio::sync::oneshot;
 
-use crate::{models::WBCard, questions::{self, question_models::{Question, Questions, QuestionsQuery}}};
+use crate::{
+    models::WBCard,
+    questions::{
+        message_for_ai::forming_request_for_ai_and_send,
+        question_models::{
+            InfoAboutQuestion,
+            Question,
+            Questions,
+            QuestionsQuery
+        }
+    }
+};
 
 pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: oneshot::Receiver<()>) -> anyhow::Result<()> {
 
@@ -14,7 +25,7 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
     let questions_query = 
         QuestionsQuery {
             is_answered: true,
-            take: 3,
+            take: 5,
             skip: 0,
         }
     ;
@@ -29,8 +40,7 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
             Err(e) => {tracing::error!("Ошибка отправки GET запроса для получения списка вопросов: {e}");}
         }
 
-        tokio::time::sleep(Duration::from_secs(30)).await;
-
+        tokio::time::sleep(Duration::from_secs(180)).await;
         }
 }
 
@@ -47,26 +57,72 @@ async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token
 }
 
 async fn request_processing(list_questions: Questions, pool: PgPool) -> anyhow::Result<()> {
-    if list_questions.data.questions.is_empty() {
+    let list_new_questions = check_new_questions(list_questions, pool.clone()).await;
+
+    if list_new_questions.is_empty() {
         tracing::info!("Вопросов от покупателей нет.");
         return Ok(());
     }
+    
+    tracing::info!("Получен вопрос от покупателя! Вопросов: {}", list_new_questions.len());
 
-    tracing::info!("Получен вопрос от покупателя! Вопросов: {}", list_questions.data.questions.len());
-
-    for qu in list_questions.data.questions {
+    for qu in list_new_questions {
         let data_about_question_card = get_info_about_card(qu.product_details.nm_id, pool.clone()).await?;
-        
         let articuls_in_question = extract_articuls_from_question(&qu);
-        questions::message_for_ai::forming_request_for_ai_and_send(qu, data_about_question_card, articuls_in_question, pool.clone()).await?;
+        let mut flag = true;
+
+        if let Err(e) = forming_request_for_ai_and_send(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
+            tracing::error!("Ошибка отправки или получения сообщения от Claude: {e}");
+            flag = false;
+        }
+
+        sqlx::query("
+            INSERT INTO questions_status
+                (id, item_nm_id, answer)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (id)
+            DO UPDATE SET
+                answer = EXCLUDED.answer")
+            .bind(qu.id)
+            .bind(qu.product_details.nm_id)
+            .bind(flag)
+            .execute(&pool)
+            .await?;
     }
 
     Ok(())
 }
 
+async fn check_new_questions(list_questions: Questions, pool: PgPool) -> Vec<Question> {
+    let mut result_list = Vec::new();
+
+    for q in list_questions.data.questions {
+        let data = sqlx::query_as::<_, InfoAboutQuestion>("
+            SELECT 
+                answer
+            FROM questions_status
+            WHERE
+                id = $1")
+            .bind(&q.id)
+            .fetch_one(&pool)
+            .await;
+
+        match data {
+            Ok(v) => {
+                if !v.answer {
+                    result_list.push(q);
+                }
+            },
+            Err(_) => result_list.push(q),
+        }
+    }
+
+    result_list
+}
+
 pub async fn get_info_about_card(nmid: i64, pool: PgPool) -> anyhow::Result<WBCard> {
-    let data = sqlx::query_as::<_, WBCard>(
-    "SELECT
+    let data = sqlx::query_as::<_, WBCard>("
+        SELECT
             nmid, title, brand, description
         FROM cards
         WHERE

@@ -1,10 +1,10 @@
-use claude_codes::{AsyncClient, ClaudeCliBuilder};
+use claude_codes::{AsyncClient, ClaudeCliBuilder, io::ResultMessage};
 use sqlx::PgPool;
 
 use crate::{models::WBCard, questions::{question_models::Question, questions}};
 
 pub async fn forming_request_for_ai_and_send(
-    question: Question,
+    question: &Question,
     data_about_question_card: WBCard,
     articuls_in_question: Vec<i64>,
     pool: PgPool,
@@ -57,7 +57,7 @@ pub async fn forming_request_for_ai_and_send(
         additional_articuls,
     ));
 
-    tokio::fs::write(format!("message_for_ai_{}.txt", question.id), &content).await?;
+    //tokio::fs::write(format!("message_for_ai_{}.txt", question.id), &content).await?;
 
     tracing::info!("Ждем ответ от Claude...");
 
@@ -77,11 +77,15 @@ pub async fn forming_request_for_ai_and_send(
         match response {
             Ok(output) => {
                 if let claude_codes::ClaudeOutput::Result(message) = output {
-                    tracing::info!("Ответ Claude на вопрос {} по товару {}: {}",
-                        question.id,
-                        data_about_question_card.nm_id,
-                        message.result.unwrap_or("error".to_string())
-                    );
+                    match beautiful_style_answer(message) {
+                        Some(v) => {
+                            tracing::info!("Ответ Claude на вопрос {} по товару {}: {}",
+                            question.id,
+                            data_about_question_card.nm_id,
+                            v
+                        )},
+                        None => tracing::error!("Ошибка! Сообщения от Claude не обнаружно!"),
+                    }
                 }
             },
             Err(e) => tracing::error!("Ошибка ответа Claude: {e}")
@@ -89,4 +93,22 @@ pub async fn forming_request_for_ai_and_send(
     }
     
     Ok(())
+}
+
+fn beautiful_style_answer(message: ResultMessage) -> Option<String> {
+    let options = vec!["Sources","[Sources]", "Источники", "[Источники]"];
+    let message = message.result.as_ref()?;
+
+    for word in options {
+        if message.contains(word) {
+            return Some(message
+                .split(word)
+                .collect::<Vec<&str>>()[0]
+                .trim_end()
+                .to_string()
+            );
+        }
+    }
+
+    Some(message.clone())
 }

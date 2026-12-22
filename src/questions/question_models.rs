@@ -1,4 +1,5 @@
 use serde::{Serialize, Deserialize};
+use sqlx::prelude::FromRow;
 
 #[derive(Serialize)]
 pub struct QuestionsQuery {
@@ -30,4 +31,9 @@ pub struct Question {
 pub struct ProductDetails {
     #[serde(rename = "nmId")]
     pub nm_id: i64,
+}
+
+#[derive(FromRow)]
+pub struct InfoAboutQuestion {
+    pub answer: bool,
 }
