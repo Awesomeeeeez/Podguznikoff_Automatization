@@ -4,19 +4,15 @@ use sqlx::PgPool;
 use tokio::sync::oneshot;
 
 use crate::{
-    models::WBCard,
-    questions::{
-        message_for_ai::forming_request_for_ai_and_send,
+    models::WBCard, questions::{
+        message_for_ai::send_message_for_claude,
         question_models::{
-            InfoAboutQuestion,
-            Question,
-            Questions,
-            QuestionsQuery
+            InfoAboutQuestion, Question, Questions, QuestionsQuery, QuestionsError
         }
     }
 };
 
-pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: oneshot::Receiver<()>) -> anyhow::Result<()> {
+pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: oneshot::Receiver<()>) {
 
     if rx.await.is_err() {
         tracing::warn!("Сигнал не поступил!");
@@ -33,30 +29,33 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
     loop {
         match send_request(client.clone(), &questions_query, wb_token.clone()).await {
             Ok(questions_list) =>  {
-                    if let Err(e) = request_processing(questions_list, pool.clone()).await {
-                        tracing::error!("Ошибка: {e}");
-                    }
+                if let Err(e) = request_processing(questions_list, pool.clone()).await {
+                    e.error_helper();
+                }
             }
-            Err(e) => {tracing::error!("Ошибка отправки GET запроса для получения списка вопросов: {e}");}
+            Err(e) => {
+                e.error_helper();
+            }
         }
 
         tokio::time::sleep(Duration::from_secs(180)).await;
-        }
+    }
 }
 
-async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: String) -> anyhow::Result<Questions> {
+async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: String) -> Result<Questions, QuestionsError> {
     let list: Questions = client
         .get("https://feedbacks-api.wildberries.ru/api/v1/questions")
         .query(&questions_query)
         .bearer_auth(wb_token)
-        .send().await?
-        .error_for_status()?
-        .json().await?;
+        .send().await
+        .map_err(|e| QuestionsError::APIError(e))?
+        .json().await
+        .map_err(|e| QuestionsError::JsonError(e))?;
 
     Ok(list)
 }
 
-async fn request_processing(list_questions: Questions, pool: PgPool) -> anyhow::Result<()> {
+async fn request_processing(list_questions: Questions, pool: PgPool) -> Result<(), QuestionsError> {
     let list_new_questions = check_new_questions(list_questions, pool.clone()).await;
 
     if list_new_questions.is_empty() {
@@ -71,8 +70,8 @@ async fn request_processing(list_questions: Questions, pool: PgPool) -> anyhow::
         let articuls_in_question = extract_articuls_from_question(&qu);
         let mut flag = true;
 
-        if let Err(e) = forming_request_for_ai_and_send(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
-            tracing::error!("Ошибка отправки или получения сообщения от Claude: {e}");
+        if let Err(e) = send_message_for_claude(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
+            e.error_helper();
             flag = false;
         }
 
@@ -87,7 +86,8 @@ async fn request_processing(list_questions: Questions, pool: PgPool) -> anyhow::
             .bind(qu.product_details.nm_id)
             .bind(flag)
             .execute(&pool)
-            .await?;
+            .await
+            .map_err(|e| QuestionsError::InsertDBError(e))?;
     }
 
     Ok(())
@@ -120,7 +120,7 @@ async fn check_new_questions(list_questions: Questions, pool: PgPool) -> Vec<Que
     result_list
 }
 
-pub async fn get_info_about_card(nmid: i64, pool: PgPool) -> anyhow::Result<WBCard> {
+pub async fn get_info_about_card(nmid: i64, pool: PgPool) -> Result<WBCard, QuestionsError> {
     let data = sqlx::query_as::<_, WBCard>("
         SELECT
             nmid, title, brand, description
@@ -128,7 +128,8 @@ pub async fn get_info_about_card(nmid: i64, pool: PgPool) -> anyhow::Result<WBCa
         WHERE
             nmid = $1")
         .bind(nmid)
-        .fetch_one(&pool).await?;
+        .fetch_one(&pool).await
+        .map_err(|e| QuestionsError::GetCardInfoFromDBError(e))?;
 
     Ok(data)
 }

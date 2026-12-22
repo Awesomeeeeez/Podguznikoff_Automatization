@@ -1,19 +1,92 @@
 use claude_codes::{AsyncClient, ClaudeCliBuilder, io::ResultMessage};
 use sqlx::PgPool;
 
-use crate::{models::WBCard, questions::{question_models::Question, questions}};
+use crate::{
+    models::WBCard,
+    questions::{
+        question_models::{
+            Question,
+            QuestionsError,
+            QuestionsError::{EnvError, NoMessageFromClaude, CriticalErrorClaudeCli, NotFoundPromtForQuestions},
+        },
+        questions
+    }
+};
 
-pub async fn forming_request_for_ai_and_send(
+fn get_env_params() -> Result<(String, String, String), QuestionsError> {
+    let claude_api_key = std::env::var("ANTHROPIC_API_KEY").map_err(|e| EnvError(e))?;
+    let claude_base_url = std::env::var("ANTHROPIC_BASE_URL").map_err(|e| EnvError(e))?;
+    let claude_model = std::env::var("ANTHROPIC_MODEL").map_err(|e| EnvError(e))?;
+
+    Ok((claude_api_key, claude_base_url, claude_model))
+}
+
+pub async fn send_message_for_claude(
     question: &Question,
     data_about_question_card: WBCard,
     articuls_in_question: Vec<i64>,
     pool: PgPool,
-) -> anyhow::Result<()> {
+) -> Result<(), QuestionsError> {
+    let (claude_api_key, claude_base_url, claude_model) = get_env_params()?;
+    let content = forming_text_question_for_claude(
+        articuls_in_question,
+        pool,
+        &data_about_question_card,
+        question).await?;
 
-    let claude_api_key = std::env::var("ANTHROPIC_API_KEY")?;
-    let claude_base_url = std::env::var("ANTHROPIC_BASE_URL")?;
-    let claude_model = std::env::var("ANTHROPIC_MODEL")?;
+    tracing::info!("Ждем ответ от Claude...\n");
 
+    let message = check_claude_cli_connection(claude_model, claude_base_url, claude_api_key, content).await?;
+
+   if let Some(v) = beautiful_style_answer(message) {
+        tracing::info!("Вопрос клиента: {}", question.text);
+        tracing::info!("Ответ Claude на вопрос {} по товару {}: {}\n",
+            question.id,
+            data_about_question_card.nm_id,
+            v
+        );
+        return Ok(());
+    }
+    
+    Err(NoMessageFromClaude)
+}
+
+async fn check_claude_cli_connection(
+    claude_model: String,
+    claude_base_url: String,
+    claude_api_key: String,
+    content: String,
+) -> Result<ResultMessage, QuestionsError> {
+    let mut cmd = ClaudeCliBuilder::new()
+        .model(claude_model)
+        .allowed_tools(["WebFetch", "WebSearch"])
+        .build_command()
+        .map_err(|_| CriticalErrorClaudeCli)?;
+
+    cmd.env("ANTHROPIC_BASE_URL", claude_base_url);
+    cmd.env("ANTHROPIC_API_KEY", claude_api_key);
+
+    let child = cmd.spawn().map_err(|_| CriticalErrorClaudeCli)?;
+    let mut client = AsyncClient::new(child).map_err(|_| CriticalErrorClaudeCli)?;
+    let mut stream = client.query_stream(&content).await.map_err(|_| CriticalErrorClaudeCli)?;
+
+    while let Some(response) = stream.next().await {
+        if let Ok(output) = response {
+            if let claude_codes::ClaudeOutput::Result(message) = output {
+                return Ok(message);
+            }
+        }
+    }
+
+    Err(CriticalErrorClaudeCli)
+}
+
+async fn forming_text_question_for_claude(
+    articuls_in_question: Vec<i64>,
+    pool: PgPool,
+    data_about_question_card: &WBCard,
+    question: &Question
+) -> Result<String, QuestionsError> {
     let mut additional_articuls = String::new();
 
     for (i, id) in articuls_in_question.iter().enumerate(){
@@ -36,7 +109,9 @@ pub async fn forming_request_for_ai_and_send(
         ));
     }
 
-    let mut content = tokio::fs::read_to_string("promt_for_questions.txt").await?;
+    let mut content = tokio::fs::read_to_string("promt_for_questions.txt")
+        .await.map_err(|_| NotFoundPromtForQuestions)?;
+
     content.push_str(&format!(
 "\n
 1. Товар, по которому задан вопрос:
@@ -59,41 +134,14 @@ pub async fn forming_request_for_ai_and_send(
 
     //tokio::fs::write(format!("message_for_ai_{}.txt", question.id), &content).await?;
 
-    tracing::info!("Ждем ответ от Claude...");
-
-    let mut cmd = ClaudeCliBuilder::new()
-        .model(claude_model)
-        .allowed_tools(["WebFetch", "WebSearch"])
-        .build_command()?;
-
-    cmd.env("ANTHROPIC_BASE_URL", claude_base_url);
-    cmd.env("ANTHROPIC_API_KEY", claude_api_key);
-
-    let child = cmd.spawn()?;
-    let mut client = AsyncClient::new(child)?;
-    let mut stream = client.query_stream(&content).await?;
-
-    while let Some(response) = stream.next().await {
-        match response {
-            Ok(output) => {
-                if let claude_codes::ClaudeOutput::Result(message) = output {
-                    match beautiful_style_answer(message) {
-                        Some(v) => {
-                            tracing::info!("Ответ Claude на вопрос {} по товару {}: {}",
-                            question.id,
-                            data_about_question_card.nm_id,
-                            v
-                        )},
-                        None => tracing::error!("Ошибка! Сообщения от Claude не обнаружно!"),
-                    }
-                }
-            },
-            Err(e) => tracing::error!("Ошибка ответа Claude: {e}")
-        }
-    }
-    
-    Ok(())
+    Ok(content)
 }
+
+// async fn send_answer(question_id: String, text_for_answer: String) -> anyhow::Result<()> {
+
+
+//     Ok(())
+// }
 
 fn beautiful_style_answer(message: ResultMessage) -> Option<String> {
     let options = vec!["Sources","[Sources]", "Источники", "[Источники]"];

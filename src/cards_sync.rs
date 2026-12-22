@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 
 use crate::get_wb_cards;
 
-pub async fn sync(client: Client, pool: PgPool, wb_token: String, tx: oneshot::Sender<()>) -> anyhow::Result<()> {
+pub async fn sync(client: Client, pool: PgPool, wb_token: String, tx: oneshot::Sender<()>) {
     let mut tx = Some(tx);
 
     loop {
