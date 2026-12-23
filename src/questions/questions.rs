@@ -17,18 +17,25 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
         tracing::warn!("Сигнал не поступил!");
     }
 
+    // При is_answered: true отправка ответа на вопрос клиента выполняться не будет!
     let questions_query = 
         QuestionsQuery {
-            is_answered: false,
+            is_answered: true,
             take: 5,
             skip: 0,
         }
     ;
 
     loop {
-        match send_request(client.clone(), &questions_query, wb_token.clone()).await {
+        match send_request(client.clone(), &questions_query, &wb_token).await {
             Ok(questions_list) => {
-                if let Err(e) = request_processing(questions_list, wb_token.clone(), client.clone(), pool.clone()).await {
+                if let Err(e) = request_processing(
+                    questions_list,
+                    &wb_token,
+                    client.clone(),
+                    pool.clone(),
+                    &questions_query
+                ).await {
                     e.error_helper();
                 }
             }
@@ -64,7 +71,7 @@ async fn send_answer_to_wb(question_id: String, text_for_answer: String, wb_toke
     Ok(())
 }
 
-async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: String) -> Result<Questions, QuestionsError> {
+async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: &String) -> Result<Questions, QuestionsError> {
     let list: Questions = client
         .get("https://feedbacks-api.wildberries.ru/api/v1/questions")
         .query(&questions_query)
@@ -79,7 +86,13 @@ async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token
     Ok(list)
 }
 
-async fn request_processing(list_questions: Questions, wb_token: String, client: Client, pool: PgPool) -> Result<(), QuestionsError> {
+async fn request_processing(
+    list_questions: Questions,
+    wb_token: &String,
+    client: Client,
+    pool: PgPool,
+    questions_query: &QuestionsQuery
+) -> Result<(), QuestionsError> {
     let list_new_questions = check_new_questions(list_questions, pool.clone()).await;
 
     if list_new_questions.is_empty() {
@@ -95,7 +108,10 @@ async fn request_processing(list_questions: Questions, wb_token: String, client:
 
         match full_processing_for_text_wb_question(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
             Ok((id, text)) => {
-                send_answer_to_wb(id.clone(), text, &wb_token, client.clone()).await?;
+                if !questions_query.is_answered {
+                    send_answer_to_wb(id.clone(), text, &wb_token, client.clone()).await?;
+                }
+
                 insert_question_to_bd(&qu, true, pool.clone()).await?;
             },
             Err(e) => {

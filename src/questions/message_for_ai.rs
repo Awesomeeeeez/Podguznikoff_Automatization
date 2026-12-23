@@ -38,7 +38,8 @@ pub async fn full_processing_for_text_wb_question(
             text_for_answer
         );
         
-        // временно
+        // Запись вопросов покупателей и ответов Claude в файл questions_and_answers.txt
+
         // use tokio::io::AsyncWriteExt;
         // tokio::fs::OpenOptions::new()
         //     .create(true)
@@ -47,7 +48,6 @@ pub async fn full_processing_for_text_wb_question(
         //     .await.unwrap()
         //     .write_all(format!("Ворос: {}\nОтвет: {}\n\n", question.text, v).as_bytes())
         //     .await.unwrap();
-        // временно
 
         return Ok((&question.id, text_for_answer));
     }
