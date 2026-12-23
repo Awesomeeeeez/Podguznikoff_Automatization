@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     models::WBCard, questions::{
-        message_for_ai::send_message_for_claude,
+        message_for_ai::full_processing_for_text_wb_question,
         question_models::{
             InfoAboutQuestion, Question, Questions, QuestionsQuery, QuestionsError
         }
@@ -13,14 +13,13 @@ use crate::{
 };
 
 pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: oneshot::Receiver<()>) {
-
     if rx.await.is_err() {
         tracing::warn!("Сигнал не поступил!");
     }
 
     let questions_query = 
         QuestionsQuery {
-            is_answered: true,
+            is_answered: false,
             take: 5,
             skip: 0,
         }
@@ -28,8 +27,8 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
 
     loop {
         match send_request(client.clone(), &questions_query, wb_token.clone()).await {
-            Ok(questions_list) =>  {
-                if let Err(e) = request_processing(questions_list, pool.clone()).await {
+            Ok(questions_list) => {
+                if let Err(e) = request_processing(questions_list, wb_token.clone(), client.clone(), pool.clone()).await {
                     e.error_helper();
                 }
             }
@@ -42,6 +41,29 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
     }
 }
 
+async fn send_answer_to_wb(question_id: String, text_for_answer: String, wb_token: &String, client: Client) -> Result<(), QuestionsError> {
+    let payload = serde_json::json!({
+        "id": question_id,
+        "answer": {
+            "text": text_for_answer
+        },
+        "state": "wbRu"
+    });
+
+    client
+        .patch("https://feedbacks-api.wildberries.ru/api/v1/questions")
+        .json(&payload)
+        .bearer_auth(wb_token)
+        .send().await
+        .map_err(|e| QuestionsError::APIError(e))?
+        .error_for_status()
+        .map_err(|e| QuestionsError::APIError(e))?;
+
+    tracing::info!("Ответ на вопрос {} с WB оправлен успешно!", question_id);
+
+    Ok(())
+}
+
 async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token: String) -> Result<Questions, QuestionsError> {
     let list: Questions = client
         .get("https://feedbacks-api.wildberries.ru/api/v1/questions")
@@ -49,46 +71,59 @@ async fn send_request(client: Client, questions_query: &QuestionsQuery, wb_token
         .bearer_auth(wb_token)
         .send().await
         .map_err(|e| QuestionsError::APIError(e))?
+        .error_for_status()
+        .map_err(|e| QuestionsError::APIError(e))?
         .json().await
         .map_err(|e| QuestionsError::JsonError(e))?;
 
     Ok(list)
 }
 
-async fn request_processing(list_questions: Questions, pool: PgPool) -> Result<(), QuestionsError> {
+async fn request_processing(list_questions: Questions, wb_token: String, client: Client, pool: PgPool) -> Result<(), QuestionsError> {
     let list_new_questions = check_new_questions(list_questions, pool.clone()).await;
 
     if list_new_questions.is_empty() {
         tracing::info!("Вопросов от покупателей нет.");
         return Ok(());
     }
-    
+
     tracing::info!("Получен вопрос от покупателя! Вопросов: {}", list_new_questions.len());
 
     for qu in list_new_questions {
         let data_about_question_card = get_info_about_card(qu.product_details.nm_id, pool.clone()).await?;
         let articuls_in_question = extract_articuls_from_question(&qu);
-        let mut flag = true;
 
-        if let Err(e) = send_message_for_claude(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
-            e.error_helper();
-            flag = false;
+        match full_processing_for_text_wb_question(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
+            Ok((id, text)) => {
+                send_answer_to_wb(id.clone(), text, &wb_token, client.clone()).await?;
+                insert_question_to_bd(&qu, true, pool.clone()).await?;
+            },
+            Err(e) => {
+                insert_question_to_bd(&qu, false, pool.clone()).await?;
+                tracing::error!("Ошибка ответа на вопрос!");
+                
+                return Err(e);
+            }
         }
-
-        sqlx::query("
-            INSERT INTO questions_status
-                (id, item_nm_id, answer)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (id)
-            DO UPDATE SET
-                answer = EXCLUDED.answer")
-            .bind(qu.id)
-            .bind(qu.product_details.nm_id)
-            .bind(flag)
-            .execute(&pool)
-            .await
-            .map_err(|e| QuestionsError::InsertDBError(e))?;
     }
+
+    Ok(())
+}
+
+async fn insert_question_to_bd(qu: &Question, flag: bool, pool: PgPool) -> Result<(), QuestionsError> {
+    sqlx::query("
+        INSERT INTO questions_status
+            (id, item_nm_id, answer)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (id)
+        DO UPDATE SET
+            answer = EXCLUDED.answer")
+        .bind(qu.id.clone())
+        .bind(qu.product_details.nm_id)
+        .bind(flag)
+        .execute(&pool)
+        .await
+        .map_err(|e| QuestionsError::InsertDBError(e))?;
 
     Ok(())
 }

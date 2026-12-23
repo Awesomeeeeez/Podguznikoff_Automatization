@@ -40,7 +40,6 @@ pub struct InfoAboutQuestion {
     pub answer: bool,
 }
 
-#[derive(Debug)]
 pub enum QuestionsError {
     GetCardInfoFromDBError(sqlx::Error),
     InsertDBError(sqlx::Error),
@@ -53,7 +52,7 @@ pub enum QuestionsError {
 }
 
 impl QuestionsError {
-    pub fn error_helper(self) {
+    pub fn error_helper(&self) {
         match self {
             QuestionsError::InsertDBError(e) => tracing::error!("Ошибка вставки значния в БД! Ошибка: {e}"),
             QuestionsError::GetCardInfoFromDBError(e) => tracing::error!("Ошибка получения ифнормации о карточке из БД! Ошибка: {e}"),

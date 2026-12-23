@@ -13,20 +13,12 @@ use crate::{
     }
 };
 
-fn get_env_params() -> Result<(String, String, String), QuestionsError> {
-    let claude_api_key = std::env::var("ANTHROPIC_API_KEY").map_err(|e| EnvError(e))?;
-    let claude_base_url = std::env::var("ANTHROPIC_BASE_URL").map_err(|e| EnvError(e))?;
-    let claude_model = std::env::var("ANTHROPIC_MODEL").map_err(|e| EnvError(e))?;
-
-    Ok((claude_api_key, claude_base_url, claude_model))
-}
-
-pub async fn send_message_for_claude(
+pub async fn full_processing_for_text_wb_question(
     question: &Question,
     data_about_question_card: WBCard,
     articuls_in_question: Vec<i64>,
     pool: PgPool,
-) -> Result<(), QuestionsError> {
+) -> Result<(&String, String), QuestionsError> {
     let (claude_api_key, claude_base_url, claude_model) = get_env_params()?;
     let content = forming_text_question_for_claude(
         articuls_in_question,
@@ -38,17 +30,37 @@ pub async fn send_message_for_claude(
 
     let message = check_claude_cli_connection(claude_model, claude_base_url, claude_api_key, content).await?;
 
-   if let Some(v) = beautiful_style_answer(message) {
+   if let Some(text_for_answer) = beautiful_style_answer(message) {
         tracing::info!("Вопрос клиента: {}", question.text);
         tracing::info!("Ответ Claude на вопрос {} по товару {}: {}\n",
             question.id,
             data_about_question_card.nm_id,
-            v
+            text_for_answer
         );
-        return Ok(());
+        
+        // временно
+        // use tokio::io::AsyncWriteExt;
+        // tokio::fs::OpenOptions::new()
+        //     .create(true)
+        //     .append(true)
+        //     .open("questions_and_answers.txt")
+        //     .await.unwrap()
+        //     .write_all(format!("Ворос: {}\nОтвет: {}\n\n", question.text, v).as_bytes())
+        //     .await.unwrap();
+        // временно
+
+        return Ok((&question.id, text_for_answer));
     }
     
     Err(NoMessageFromClaude)
+}
+
+fn get_env_params() -> Result<(String, String, String), QuestionsError> {
+    let claude_api_key = std::env::var("ANTHROPIC_API_KEY").map_err(|e| EnvError(e))?;
+    let claude_base_url = std::env::var("ANTHROPIC_BASE_URL").map_err(|e| EnvError(e))?;
+    let claude_model = std::env::var("ANTHROPIC_MODEL").map_err(|e| EnvError(e))?;
+
+    Ok((claude_api_key, claude_base_url, claude_model))
 }
 
 async fn check_claude_cli_connection(
@@ -136,12 +148,6 @@ async fn forming_text_question_for_claude(
 
     Ok(content)
 }
-
-// async fn send_answer(question_id: String, text_for_answer: String) -> anyhow::Result<()> {
-
-
-//     Ok(())
-// }
 
 fn beautiful_style_answer(message: ResultMessage) -> Option<String> {
     let options = vec!["Sources","[Sources]", "Источники", "[Источники]"];

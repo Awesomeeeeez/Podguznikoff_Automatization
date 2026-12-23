@@ -6,7 +6,7 @@ mod cards_sync;
 use std::time::Duration;
 
 #[tokio::main]
-async fn main()  -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv()?;
     tracing_subscriber::fmt::init();
 
@@ -23,9 +23,9 @@ async fn main()  -> anyhow::Result<()> {
     let sync_handle = tokio::spawn(cards_sync::sync(client.clone(), pool.clone(), wb_token.clone(), tx));
     let questions_handle = tokio::spawn(questions::questions::questions(client.clone(), pool.clone(), wb_token.clone(), rx));
 
-    let (a, b) = tokio::join!(sync_handle, questions_handle);
-    a?;
-    b?;
+    let (sync, q) = tokio::join!(sync_handle, questions_handle);
+    sync?;
+    q?;
 
     Ok(())
 }
