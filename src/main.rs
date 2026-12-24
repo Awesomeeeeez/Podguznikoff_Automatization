@@ -7,7 +7,12 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    dotenvy::dotenv()?;
+    // Containers receive configuration through environment variables, without a .env file.
+    if let Err(error) = dotenvy::dotenv() {
+        if !error.not_found() {
+            return Err(error.into());
+        }
+    }
     tracing_subscriber::fmt::init();
 
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();

@@ -9,12 +9,13 @@ pub async fn sync(client: Client, pool: PgPool, wb_token: String, tx: oneshot::S
     let mut tx = Some(tx);
 
     loop {
-        if let Err(e) = cards_sync_with_db(pool.clone(), client.clone(), &wb_token).await {
-            tracing::error!("Ошибка синхронизации: {e:?}");
-        }
-
-        if let Some(tx) = tx.take() {
-            let _ = tx.send(());
+        match cards_sync_with_db(pool.clone(), client.clone(), &wb_token).await {
+            Ok(_) => {
+                if let Some(tx) = tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+            Err(e) => tracing::error!("Ошибка синхронизации: {e:?}")
         }
 
         tokio::time::sleep(Duration::from_mins(5)).await;

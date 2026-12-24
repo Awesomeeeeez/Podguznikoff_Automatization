@@ -1,0 +1,11 @@
+# Allow only build inputs; never send .env or host credentials to Docker.
+**
+!Dockerfile
+!.dockerignore
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!migrations/
+!migrations/**
+!promt_for_questions.txt

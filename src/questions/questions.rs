@@ -20,7 +20,7 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
     // При is_answered: true отправка ответа на вопрос клиента выполняться не будет!
     let questions_query = 
         QuestionsQuery {
-            is_answered: true,
+            is_answered: false,
             take: 5,
             skip: 0,
         }
