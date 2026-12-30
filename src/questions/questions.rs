@@ -36,11 +36,11 @@ pub async fn questions(client: Client, pool: PgPool, wb_token: String, rx: onesh
                     pool.clone(),
                     &questions_query
                 ).await {
-                    e.error_helper();
+                    tracing::error!("{e}");
                 }
             }
             Err(e) => {
-                e.error_helper();
+                tracing::error!("{e}");
             }
         }
 
@@ -103,7 +103,7 @@ async fn request_processing(
     tracing::info!("Получен вопрос от покупателя! Вопросов: {}", list_new_questions.len());
 
     for qu in list_new_questions {
-        let data_about_question_card = get_info_about_card(qu.product_details.nm_id, pool.clone()).await?;
+        let data_about_question_card = get_info_about_card(qu.product_details.product_id, pool.clone()).await?;
         let articuls_in_question = extract_articuls_from_question(&qu);
 
         match full_processing_for_text_wb_question(&qu, data_about_question_card, articuls_in_question, pool.clone()).await {
@@ -129,13 +129,16 @@ async fn request_processing(
 async fn insert_question_to_bd(qu: &Question, flag: bool, pool: PgPool) -> Result<(), QuestionsError> {
     sqlx::query("
         INSERT INTO questions_status
-            (id, item_nm_id, answer)
-        VALUES ($1, $2, $3)
+            (id, marketplace, article, product_id, question, answer)
+        VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (id)
         DO UPDATE SET
             answer = EXCLUDED.answer")
-        .bind(qu.id.clone())
-        .bind(qu.product_details.nm_id)
+        .bind(&qu.id)
+        .bind("WB")
+        .bind(&qu.product_details.article)
+        .bind(qu.product_details.product_id)
+        .bind(&qu.text)
         .bind(flag)
         .execute(&pool)
         .await
@@ -171,14 +174,14 @@ async fn check_new_questions(list_questions: Questions, pool: PgPool) -> Vec<Que
     result_list
 }
 
-pub async fn get_info_about_card(nmid: i64, pool: PgPool) -> Result<WBCard, QuestionsError> {
+pub async fn get_info_about_card(product_id: i64, pool: PgPool) -> Result<WBCard, QuestionsError> {
     let data = sqlx::query_as::<_, WBCard>("
         SELECT
-            nmid, title, brand, description
-        FROM cards
+            article, product_id, title, brand, description
+        FROM wb_cards
         WHERE
-            nmid = $1")
-        .bind(nmid)
+            product_id = $1")
+        .bind(product_id)
         .fetch_one(&pool).await
         .map_err(|e| QuestionsError::GetCardInfoFromDBError(e))?;
 

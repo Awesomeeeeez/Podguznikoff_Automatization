@@ -2,17 +2,20 @@ mod models;
 mod questions;
 mod get_wb_cards;
 mod cards_sync;
+mod update_descriptions;
 
 use std::time::Duration;
 
+use reqwest::Client;
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Containers receive configuration through environment variables, without a .env file.
     if let Err(error) = dotenvy::dotenv() {
         if !error.not_found() {
             return Err(error.into());
         }
     }
+
     tracing_subscriber::fmt::init();
 
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -20,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     let url = std::env::var("DATABASE_URL")?;
     let wb_token = std::env::var("WB_TOKEN")?;
 
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?;
+    let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
     let pool = sqlx::postgres::PgPool::connect(&url).await?;
     sqlx::migrate!("./migrations")
         .run(&pool).await?;

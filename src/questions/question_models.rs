@@ -32,7 +32,9 @@ pub struct Question {
 #[derive(Deserialize, Serialize)]
 pub struct ProductDetails {
     #[serde(rename = "nmId")]
-    pub nm_id: i64,
+    pub product_id: i64,
+    #[serde(rename = "supplierArticle")]
+    pub article: String
 }
 
 #[derive(FromRow)]
@@ -40,28 +42,29 @@ pub struct InfoAboutQuestion {
     pub answer: bool,
 }
 
+#[derive(Debug, thiserror::Error)]
 pub enum QuestionsError {
-    GetCardInfoFromDBError(sqlx::Error),
-    InsertDBError(sqlx::Error),
-    APIError(reqwest::Error),
-    JsonError(reqwest::Error),
-    NotFoundPromtForQuestions,
-    EnvError(VarError),
-    NoMessageFromClaude,
-    CriticalErrorClaudeCli,
-}
+    #[error("Ошибка получения ифнормации о карточке из БД! Ошибка: {0}")]
+    GetCardInfoFromDBError(#[source] sqlx::Error),
 
-impl QuestionsError {
-    pub fn error_helper(&self) {
-        match self {
-            QuestionsError::InsertDBError(e) => tracing::error!("Ошибка вставки значния в БД! Ошибка: {e}"),
-            QuestionsError::GetCardInfoFromDBError(e) => tracing::error!("Ошибка получения ифнормации о карточке из БД! Ошибка: {e}"),
-            QuestionsError::APIError(e) => tracing::error!("Ошибка отправки запроса к API WB! Ошибка: {e}"),
-            QuestionsError::JsonError(e) => tracing::error!("Ошибка преобразования данных в JSON! Ошибка: {e}"),
-            QuestionsError::EnvError(e) => tracing::error!("Ошибка получения данных из .env файлы для работы с Claude. Ошибка: {e}"),
-            QuestionsError::NoMessageFromClaude => tracing::error!("Не получено сообщение от CLaude!"),
-            QuestionsError::CriticalErrorClaudeCli => tracing::error!("Критическая ошибка подкючения к Claude!"),
-            QuestionsError::NotFoundPromtForQuestions => tracing::error!("Не обнаружено файла с промтом для ответа на вопросы!"),
-        }
-    }
+    #[error("Ошибка вставки значния в БД! Ошибка: {0}")]
+    InsertDBError(#[source] sqlx::Error),
+
+    #[error("Ошибка отправки запроса к API WB! Ошибка: {0}")]
+    APIError(#[source] reqwest::Error),
+
+    #[error("Ошибка преобразования данных в JSON! Ошибка: {0}")]
+    JsonError(#[source] reqwest::Error),
+
+    #[error("Не обнаружено файла с промтом для ответа на вопросы!")]
+    NotFoundPromptForQuestions,
+
+    #[error("Ошибка получения данных из .env файлы для работы с Claude. Ошибка: {0}")]
+    EnvError(#[from] VarError),
+
+    #[error("Не получено сообщение от CLaude!")]
+    NoMessageFromClaude,
+
+    #[error("Критическая ошибка подкючения к Claude!")]
+    CriticalErrorClaudeCli,
 }

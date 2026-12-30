@@ -7,7 +7,7 @@ use crate::{
         question_models::{
             Question,
             QuestionsError,
-            QuestionsError::{EnvError, NoMessageFromClaude, CriticalErrorClaudeCli, NotFoundPromtForQuestions},
+            QuestionsError::{EnvError, NoMessageFromClaude, CriticalErrorClaudeCli, NotFoundPromptForQuestions},
         },
         questions
     }
@@ -26,28 +26,15 @@ pub async fn full_processing_for_text_wb_question(
         &data_about_question_card,
         question).await?;
 
-    tracing::info!("Ждем ответ от Claude...\n");
-
-    let message = check_claude_cli_connection(claude_model, claude_base_url, claude_api_key, content).await?;
+    let message = check_claude_cli_connection(&claude_model, &claude_base_url, &claude_api_key, content).await?;
 
    if let Some(text_for_answer) = beautiful_style_answer(message) {
         tracing::info!("Вопрос клиента: {}", question.text);
         tracing::info!("Ответ Claude на вопрос {} по товару {}: {}\n",
             question.id,
-            data_about_question_card.nm_id,
+            data_about_question_card.product_id,
             text_for_answer
         );
-        
-        // Запись вопросов покупателей и ответов Claude в файл questions_and_answers.txt
-
-        // use tokio::io::AsyncWriteExt;
-        // tokio::fs::OpenOptions::new()
-        //     .create(true)
-        //     .append(true)
-        //     .open("questions_and_answers.txt")
-        //     .await.unwrap()
-        //     .write_all(format!("Ворос: {}\nОтвет: {}\n\n", question.text, v).as_bytes())
-        //     .await.unwrap();
 
         return Ok((&question.id, text_for_answer));
     }
@@ -55,7 +42,7 @@ pub async fn full_processing_for_text_wb_question(
     Err(NoMessageFromClaude)
 }
 
-fn get_env_params() -> Result<(String, String, String), QuestionsError> {
+pub fn get_env_params() -> Result<(String, String, String), QuestionsError> {
     let claude_api_key = std::env::var("ANTHROPIC_API_KEY").map_err(|e| EnvError(e))?;
     let claude_base_url = std::env::var("ANTHROPIC_BASE_URL").map_err(|e| EnvError(e))?;
     let claude_model = std::env::var("ANTHROPIC_MODEL").map_err(|e| EnvError(e))?;
@@ -63,12 +50,14 @@ fn get_env_params() -> Result<(String, String, String), QuestionsError> {
     Ok((claude_api_key, claude_base_url, claude_model))
 }
 
-async fn check_claude_cli_connection(
-    claude_model: String,
-    claude_base_url: String,
-    claude_api_key: String,
+pub async fn check_claude_cli_connection(
+    claude_model: &String,
+    claude_base_url: &String,
+    claude_api_key: &String,
     content: String,
 ) -> Result<ResultMessage, QuestionsError> {
+    tracing::info!("Ждем ответ от Claude...");
+
     let mut cmd = ClaudeCliBuilder::new()
         .model(claude_model)
         .allowed_tools(["WebFetch", "WebSearch"])
@@ -114,15 +103,15 @@ async fn forming_text_question_for_claude(
 \n
 ",
         i + 1,
-        card.nm_id,
+        card.product_id,
         card.title,
         card.brand,
         card.description,
         ));
     }
 
-    let mut content = tokio::fs::read_to_string("promt_for_questions.txt")
-        .await.map_err(|_| NotFoundPromtForQuestions)?;
+    let mut content = tokio::fs::read_to_string("prompt_for_questions.txt")
+        .await.map_err(|_| NotFoundPromptForQuestions)?;
 
     content.push_str(&format!(
 "\n
@@ -134,7 +123,7 @@ async fn forming_text_question_for_claude(
 2. Вопрос, который задал покупатель: {}\n
 3. Дополнительные товары, упомянутые покупателем (необязательный блок): {} \n
 ", 
-        data_about_question_card.nm_id,
+        data_about_question_card.product_id,
         data_about_question_card.title,
         data_about_question_card.brand,
         data_about_question_card.description,
@@ -143,8 +132,6 @@ async fn forming_text_question_for_claude(
 
         additional_articuls,
     ));
-
-    //tokio::fs::write(format!("message_for_ai_{}.txt", question.id), &content).await?;
 
     Ok(content)
 }
